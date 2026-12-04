@@ -2,36 +2,95 @@ const contenedorPeliculas = document.getElementById("contenedorPeliculas");
 const btnBuscar = document.getElementById("btnBuscar");
 const inputBuscar = document.getElementById("inputBuscar");
 const API_KEY =  '93045f04';
+const selectTipo = document.getElementById("selectTipo");
 
+let busquedaActual = ''; //Que pelicula estamos buscando
+let paginaActual = 1; //que pagina estamos cargando del scroll 1, 2, 3,.... cada pagina es una nueva tanda
+let hayMas = false; //Variable bandera para decir si aun quedan peliculas por cargar
+let cargando = false; //Variable bandera para evitar varias peticiones a la vez
 
 let controladorActual = null; //Variable global para guardar el controlador
 
-async function maquetarPeliculas(busqueda = 'star wars'){
-    //Limpiamos el contenedor de resultados anteriores
-    contenedorPeliculas.innerHTML = '';
+let temporizadorBusqueda;
+
+let tipoActual = "movie"; //Decidimos si buscamos series o peliculas
 
 
-    // Si había una petición anterior en curso, la cancelamos
-    if (controladorActual) {
+function nuevaBusqueda(texto){
+    //Cancelamos la petición de una busqueda anterior, si la hay
+    if(controladorActual){
         controladorActual.abort();
     }
-    // Creamos un nuevo controlador para esta petición
-    controladorActual = new AbortController();
 
+    //Reiniciamos el estado de la busqueda;
+    busquedaActual = texto;
+    tipoActual = selectTipo.value;
+    paginaActual = 1;
+    hayMas = texto.length > 0;
+    cargando = false;
+    contenedorPeliculas.innerHTML = '';
+
+    if(hayMas){
+        cargarPeliculas();
+    }
+}
+
+async function cargarPeliculas(){
+    // Si ya estamos cargando o no quedan resultados, no hacemos nada
+    if (cargando || !hayMas) return;
+
+    cargando = true;
+    const controlador = new AbortController();
+    controladorActual = controlador;
+
+    let datos;
     try{
-        const url = `https://www.omdbapi.com/?s=${encodeURIComponent(busqueda)}&apikey=${API_KEY}`;
+        //con s= busca por nombre de pelicula, permitiendo mostrar mas de una pelicula
+        const url = `https://www.omdbapi.com/?s=${encodeURIComponent(busquedaActual)}&type=${tipoActual}&page=${paginaActual}&apikey=${API_KEY}`;
 
-        const respuesta = await fetch(url, {signal: controladorActual.signal});
-        const datos = await respuesta.json();
+        const respuesta = await fetch(url, {signal: controlador.signal});
+        datos = await respuesta.json();
 
-        // OMDb responde {"Response":"False","Error":"..."} si no hay resultados
-        if (datos.Response === "False") {
-            contenedorPeliculas.innerHTML = `<p>No hay resultados para "${busqueda}": ${datos.Error}</p>`;
-            return;
+    }
+    catch(error){
+        if(error.name === 'AbortError') return;
+
+        console.error("Error al conectar con la API:", error);
+        cargando = false;
+        if(paginaActual === 1){
+            mostrarMensaje("Hubo un error al cargar las peliculas.");
         }
 
-        //iteramos sobre datos.search porque es el array de peliculas
-        for(const pelicula of datos.Search){
+        return;
+    }
+
+
+    //Si todo sale bien se sigue ejecutando este cacho de código
+    cargando = false;
+    
+    if (datos.Response === "False") {
+        hayMas = false;
+        mostrarMensaje((paginaActual === 1)? 
+        `No hay resultados para "${busquedaActual}": ${datos.Error}`
+            : 
+        `No se pudieron cargar más resultados: ${datos.Error}`);
+        return;
+    }
+
+        maquetarPeliculas(datos.Search);
+
+        //10 resultados por página
+        hayMas = (paginaActual * 10) < Number(datos.totalResults);
+        paginaActual++;
+
+        
+        comprobarScroll();
+}
+
+
+function maquetarPeliculas(peliculas){
+     //iteramos sobre datos.search porque es el array de peliculas
+        for(const pelicula of peliculas){
             const contenedor = document.createElement("div");
             contenedor.classList.add("pelicula");
 
@@ -40,12 +99,12 @@ async function maquetarPeliculas(busqueda = 'star wars'){
                 if (atributo === "Poster") {
                     const img = document.createElement("img");
                     
-                    //Si no hay poster, se devuelve N/A
+                    //Devolvemos imagen por defecto en caso de que no no tenga imagen la pelicula
                     img.src = valor === "N/A" ? "https://via.placeholder.com/300x450?text=Sin+poster":valor;
                     img.alt = pelicula.Title;
                     contenedor.appendChild(img);
                 }
-                //en de ser otro atributo, añadimos al div la informacion como
+                //en caso de ser otro atributo, añadimos al div la informacion como
                 //de manera normal con parrafos
                 else{
                     const p = document.createElement("p");
@@ -55,46 +114,50 @@ async function maquetarPeliculas(busqueda = 'star wars'){
             }
             contenedorPeliculas.appendChild(contenedor);
         }
-    }
-    catch(error){
-        // Si el error es porque cancelamos la petición, no mostramos alerta
-        if (error.name === 'AbortError') {
-            console.log('Búsqueda cancelada porque se escribió otra letra');
-            return; 
-        }
-        console.error("Error al conectar con la API:", error);
-        contenedorPeliculas.innerHTML = "<p>Hubo un error al cargar las películas.</p>";
-    }
-
-    
 }
 
-let temporizadorBusqueda;
 
+function mostrarMensaje(mensaje){
+    let p = document.createElement('p');
+    p.textContent = mensaje;
+    contenedorPeliculas.appendChild(p);
+}
+
+function comprobarScroll(){
+    const cercaDelFinal =
+        window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 100;
+
+    if (cercaDelFinal) {
+        cargarPeliculas(); // ya comprueba "cargando" y "hayMas"
+    }
+}
+
+
+//Busca peliculas que tengan el nombre escrito en el buscador
 btnBuscar.addEventListener("click", () => {
     clearTimeout(temporizadorBusqueda);
     const texto = inputBuscar.value.trim();
-    if (texto) maquetarPeliculas(texto);
+    if (texto) nuevaBusqueda(texto);
 });
 
 
 
-
+//Busca 
 inputBuscar.addEventListener("input", () => {
-    // Cancelamos el temporizador anterior si el usuario sigue escribiendo
+    //Cancelamos el temporizador anterior si el usuario sigue escribiendo
     clearTimeout(temporizadorBusqueda);
 
     // Iniciamos un nuevo temporizador
     temporizadorBusqueda = setTimeout(() => {
-        const texto = inputBuscar.value.trim();
-        
         // Si el input está vacío, podríamos limpiar la pantalla o buscar "star wars"
-        if (texto.length > 0) {
-            maquetarPeliculas(texto);
-        } else {
-            contenedorPeliculas.innerHTML = '';
-        }
+            nuevaBusqueda(inputBuscar.value.trim());
     }, 500); // 500ms de espera
 });
 
-maquetarPeliculas("star wars");
+selectTipo.addEventListener("change", ()=>{
+    const texto = inputBuscar.value.trim();
+
+    if(texto) nuevaBusqueda(texto);
+});
+
+window.addEventListener('scroll', comprobarScroll);
