@@ -15,7 +15,7 @@
                 <input type="text" id="inputBuscar" placeholder="Buscar película...">
                 <button class="boton" id="btnBuscar">Buscar</button>
                 <select class="boton" id="selectTipo">
-                    <option value="movie">Películas</option>
+                    <option value="movie" selected>Películas</option>
                     <option value="series">Series</option>
                 </select>
 
@@ -24,4 +24,10 @@
     </header>
     <div id="contenedorPeliculas"></div>
 </body>
+<div id="modalDetalle" class="modal oculto">
+    <div class="modal-contenido">
+        <button id="btnCerrarModal" class="modal-cerrar">&times;</button>
+        <div id="detalleContenido"></div>
+    </div>
+</div>
 </html>

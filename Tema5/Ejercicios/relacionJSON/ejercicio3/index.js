@@ -13,8 +13,15 @@ let controladorActual = null; //Variable global para guardar el controlador
 
 let temporizadorBusqueda;
 
-let tipoActual = "movie"; //Decidimos si buscamos series o peliculas
+let tipoActual = ""; //Decidimos si buscamos series o peliculas
 
+
+// ------------- PARA EL DETALLE ------------------
+const modal = document.getElementById("modalDetalle");
+const detalleContenido = document.getElementById("detalleContenido");
+const btnCerrarModal = document.getElementById("btnCerrarModal");
+
+let controladorDetalle = null;
 
 function nuevaBusqueda(texto){
     //Cancelamos la petición de una busqueda anterior, si la hay
@@ -45,7 +52,6 @@ async function cargarPeliculas(){
 
     let datos;
     try{
-        //con s= busca por nombre de pelicula, permitiendo mostrar mas de una pelicula
         const url = `https://www.omdbapi.com/?s=${encodeURIComponent(busquedaActual)}&type=${tipoActual}&page=${paginaActual}&apikey=${API_KEY}`;
 
         const respuesta = await fetch(url, {signal: controlador.signal});
@@ -60,7 +66,7 @@ async function cargarPeliculas(){
         if(paginaActual === 1){
             mostrarMensaje("Hubo un error al cargar las peliculas.");
         }
-
+        
         return;
     }
 
@@ -94,6 +100,9 @@ function maquetarPeliculas(peliculas){
             const contenedor = document.createElement("div");
             contenedor.classList.add("pelicula");
 
+            //Cada pelicula crea asi su propia tarjeta de detalle
+            contenedor.addEventListener("click", () => mostrarDetalle(pelicula.imdbID)); 
+
             for(const [atributo, valor] of Object.entries(pelicula)){
                 //Si el atributo es el poster, creamos la imagen y la añadimos al div
                 if (atributo === "Poster") {
@@ -115,6 +124,102 @@ function maquetarPeliculas(peliculas){
             contenedorPeliculas.appendChild(contenedor);
         }
 }
+
+async function mostrarDetalle(id){
+    // Si había otra petición de detalle en curso, la cancelamos
+    if(controladorDetalle){
+        controladorDetalle.abort();
+    }
+    const controlador = new AbortController();
+    controladorDetalle = controlador;
+
+    // Abrimos el modal ya, con un mensaje mientras carga
+    detalleContenido.textContent = "Cargando...";
+    modal.classList.remove("oculto");
+    document.body.style.overflow = "hidden"; // evita el scroll de la página de fondo
+
+    let datos;
+    try{
+        const url = `https://www.omdbapi.com/?i=${encodeURIComponent(id)}&plot=full&apikey=${API_KEY}`;
+        const respuesta = await fetch(url, {signal: controlador.signal});
+        datos = await respuesta.json();
+    }
+    catch(error){
+        if(error.name === 'AbortError') return;
+
+        console.error("Error al cargar el detalle:", error);
+        detalleContenido.textContent = "No se pudo cargar el detalle.";
+        return;
+    }
+
+    if(datos.Response === "False"){
+        detalleContenido.textContent = datos.Error;
+        return;
+    }
+
+    pintarDetalle(datos);
+}
+
+function pintarDetalle(datos){
+    detalleContenido.innerHTML = '';
+
+    const img = document.createElement("img");
+    img.src = datos.Poster === "N/A" ? "https://placehold.co/300x450?text=Sin+poster" : datos.Poster;
+    img.alt = datos.Title;
+
+    const info = document.createElement("div");
+    info.classList.add("detalle-info");
+
+    const titulo = document.createElement("h2");
+    titulo.textContent = `${datos.Title} (${datos.Year})`;
+    info.appendChild(titulo);
+
+    const campos = [
+        ["Valoración IMDb", datos.imdbRating],
+        ["Género", datos.Genre],
+        ["Duración", datos.Runtime],
+        ["Temporadas", datos.totalSeasons], // solo existe en series
+        ["Director", datos.Director],
+        ["Reparto", datos.Actors],
+        ["Idioma", datos.Language],
+        ["Premios", datos.Awards],
+        ["Sinopsis", datos.Plot]
+    ];
+
+    for(const [etiqueta, valor] of campos){
+        // Saltamos los campos que no existen o que la API marca como "N/A"
+        if(!valor || valor === "N/A") continue;
+
+        const p = document.createElement("p");
+        const negrita = document.createElement("strong");
+        negrita.textContent = `${etiqueta}: `;
+        p.appendChild(negrita);
+        p.appendChild(document.createTextNode(valor));
+        info.appendChild(p);
+    }
+
+    detalleContenido.append(img, info);
+}
+
+
+function cerrarModal(){
+    if(controladorDetalle){
+        controladorDetalle.abort(); // si aún estaba cargando, lo cancelamos
+    }
+    modal.classList.add("oculto");
+    document.body.style.overflow = "";
+}
+
+btnCerrarModal.addEventListener("click", cerrarModal);
+
+modal.addEventListener("click", (e) => {
+    // Solo si el click fue en el fondo oscuro, no dentro del contenido
+    if(e.target === modal) cerrarModal();
+});
+
+document.addEventListener("keydown", (e) => {
+    if(e.key === "Escape") cerrarModal();
+});
 
 
 function mostrarMensaje(mensaje){
